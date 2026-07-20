@@ -92,7 +92,7 @@ class Persona {
         }
 
         // habilitar polimorfismo en tiempo de ejecución
-        // (así Repartidor y Cliente pueden heredar de persona y hacer override a los métodos)
+        // (así Repartidor y Cliente pueden heredar de persona y hacer override a los métodos de ser necesario)
         virtual ~Persona() {}
 };
 
