@@ -772,7 +772,9 @@ class SistemaDelivery {
         std::string id;
 
         cout << "Ingrese cedula o placa del repartidor: "<<endl;
-        cin >> id;
+        do {
+            std::getline(std::cin, id);
+        } while (id=="");
 
         Repartidor* r = buscarRepartidor(id);
 
@@ -782,8 +784,11 @@ class SistemaDelivery {
         }
 
         std::string idSector;
-        cout << "Ingrese ID del nuevo sector: "<<endl;
-        cin >> idSector;
+        cout << "Ingrese ID del nuevo sector: ";
+        cout << "ID: "<<endl;
+        do {
+            std::getline(std::cin, idSector);
+        } while (id=="");
 
         Sector* sector = buscarSector(idSector);
         if (sector==nullptr) {
