@@ -278,7 +278,7 @@ struct NodoCola {
     std::string clienteID;
     std::string origenID;
     std::string destinoID;
-    NodoCola* sig;
+    NodoCola* sig; // puntero al siguiente nodo
 
     NodoCola(const std::string& clienteID, const std::string& origenID, const std::string& destinoID) {
         this->clienteID = clienteID;
@@ -291,8 +291,8 @@ struct NodoCola {
 
 class Cola {
     private:
-        NodoCola* inicio;
-        NodoCola* final;
+        NodoCola* inicio; // primer cliente en llegar
+        NodoCola* final;//ultimo cliente en llegar
     public:
     Cola() {
         this->inicio = nullptr;
@@ -319,23 +319,29 @@ class Cola {
     void encolar(const std::string& clienteID, const std::string& origenID, const std::string& destinoID) {
         NodoCola* nuevo = new NodoCola(clienteID, origenID, destinoID);
         if (isEmpty()) {
+            // primer elemento -> inicio y final apuntan a la misma direccion
             this->inicio = final = nuevo;
         } else {
+            // el elemento que antes era el ultimo, apunta al nuevo elemento
             this->final->sig = nuevo;
+            // el nuevo pasa a ser el ultimo
             this->final = nuevo;
         }
     }
 
     NodoCola* desencolar() {
         if (!isEmpty()) {
+            // referencia al nodo que saldra de la cola
             NodoCola* aux = inicio;
             inicio = inicio->sig;
 
+            // resetear la cola si quedó vacía
             if (inicio == nullptr) {
                 final = nullptr;
             }
-            aux->sig = nullptr;
 
+            // desconectar el nodo que salió de la cola
+            aux->sig = nullptr;
             return aux;
         }
         return nullptr;
@@ -393,11 +399,14 @@ class ListaRepartidores {
         void insertar(Repartidor* r) {
             NodoLista* nuevo = new NodoLista(r);
 
+            // la lista está vacía, o el nuevo repartidor llegó
             if (isEmpty() || inicio->repartidor->getHoraLlegada() >= r->getHoraLlegada()) {
                 nuevo->sig = inicio;
                 inicio = nuevo;
                 return;
             }
+
+            // insertar en algún punto intermedio o al final
 
             NodoLista* actual = inicio;
             while ((actual->sig != nullptr) && (actual->sig->repartidor->getHoraLlegada() < r->getHoraLlegada())) {
@@ -412,6 +421,7 @@ class ListaRepartidores {
                 return;
             }
 
+            // el nodo a eliminar es el primero
             if (inicio->repartidor->getCedula() == cedula) {
                 NodoLista* aux = inicio;
                 inicio = inicio->sig;
@@ -419,13 +429,16 @@ class ListaRepartidores {
                 return;
             }
 
+            // buscamos el nodo anterior al que queremos eliminar
             NodoLista* actual = inicio;
             while (actual->sig != nullptr && actual->sig->repartidor->getCedula() != cedula) {
                 actual = actual->sig;
             }
 
+            // encontrar el nodo
             if (actual->sig != nullptr) {
                 NodoLista* aux = actual->sig;
+                // saltar el nodo a eliminar
                 actual->sig = aux->sig;
                 delete aux;
             }
@@ -1059,9 +1072,13 @@ class SistemaDelivery {
     void atenderDelivery(Sector& s, Repartidor& r) {
         Cola& cola = getColaSector(s.getID());
 
+        // funciona mientras hayan clientes esperando y el repartidor este disponible
         while (!cola.isEmpty() && r.isDisponible()) {
+
+            // apuntamos al primer elemento
             NodoCola* inicio = cola.getInicio();
 
+            // preguntamos si el cliente sigue requeriendo el servicio
             std::string res;
             cout <<"Cliente [" << inicio->clienteID << "] está esperando un delivery en este sector."<< endl;
 
@@ -1080,13 +1097,16 @@ class SistemaDelivery {
             NodoCola* atendido = cola.desencolar();
 
             if (res=="S") {
+                // buscamos cliente y sector destino a partir
                 Cliente* cliente = buscarCliente(atendido->clienteID);
                 Sector* destino = buscarSector(atendido->destinoID);
 
                 if (cliente != nullptr && destino != nullptr) {
+                    // cambiamos el estado del repartidor a ocupado
                     r.setDisponible(false);
                     getRepartidoresSector(s.getID()).eliminar(r.getCedula());
 
+                    // se crea el registro del delivery
                     Delivery d(cliente->getCedula(),r.getCedula(), s, *destino,false);
                     deliveries.push_back(d);
                     cliente->setNumPedidos(cliente->getNumPedidos()+1);
@@ -1096,6 +1116,7 @@ class SistemaDelivery {
                 }
             }
 
+            //liberamos la memoria del nodo
             delete atendido;
         }
     }
@@ -1112,13 +1133,19 @@ class SistemaDelivery {
             return;
         }
 
+        // limpia las listas por sector de la jornada anterior
         repartidoresSector.clear();
 
         for (Repartidor& r: repartidores) {
+            // generar indice random de sector
             int randSector = rand() % sectores.size();
             r.setUbicacion(sectores[randSector]);
+
+            // establecer que la hora de llegada sea ahora mismo
             r.setHoraLlegada(time(0));
+
             if (r.isDisponible()) {
+                // agregamos solo repartidores disponibles a la lista segun sector
                 getRepartidoresSector(sectores[randSector].getID()).insertar(&r);
             }
         }
