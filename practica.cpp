@@ -9,6 +9,8 @@
 #include <sstream>
 #include <string>
 #include <limits>
+#include <list>
+#include <map>
 
 // para configurar consola a UTD-8
 // Nota: se realizó de esta manera para evitar errores de compatibilidad con Linux y Mac (utilizo Ubuntu)
@@ -103,6 +105,7 @@ class Repartidor: public Persona {
         int numEntregas;
         bool disponible;
         Sector ubicacion;
+        time_t horaLlegada;
     public:
 
     Repartidor(): Persona() {
@@ -110,6 +113,7 @@ class Repartidor: public Persona {
         this->modelo = "";
         this->disponible = false;
         this->numEntregas= 0;
+        this->horaLlegada= 0;
     }
 
     Repartidor(const std::string& cedula, const std::string& nombre, const Sector& ubicacion,const  std::string& placa, const std::string& modelo, int numEntregas, bool disponible) :
@@ -119,6 +123,7 @@ class Repartidor: public Persona {
         this->disponible = disponible;
         this->numEntregas=numEntregas;
         this->ubicacion = ubicacion;
+        this->horaLlegada = 0;
     }
 
     // setters
@@ -137,6 +142,9 @@ class Repartidor: public Persona {
     void setUbicacion(const Sector& ubicacion) {
         this->ubicacion= ubicacion;
     }
+    void setHoraLlegada(time_t horaLlegada) {
+        this->horaLlegada= horaLlegada;
+    }
 
     //getters
     const std::string& getPlaca() const{
@@ -154,7 +162,9 @@ class Repartidor: public Persona {
     const Sector& getUbicacion() const{
         return this->ubicacion;
     }
-
+    time_t getHoraLlegada() const {
+        return this->horaLlegada;
+    }
 };
 
 class Cliente: public Persona {
@@ -263,15 +273,210 @@ int leerOpcion() {
     }
 }
 
+// Clases para el funcionamiento de la cola de espera de repartidores
+struct NodoCola {
+    std::string clienteID;
+    std::string origenID;
+    std::string destinoID;
+    NodoCola* sig;
+
+    NodoCola(const std::string& clienteID, const std::string& origenID, const std::string& destinoID) {
+        this->clienteID = clienteID;
+        this->origenID = origenID;
+        this->destinoID = destinoID;
+        // Establecemos que el siguiente nodo sea null porque luego se inicializará al sel
+        this->sig = nullptr;
+    }
+};
+
+class Cola {
+    private:
+        NodoCola* inicio;
+        NodoCola* final;
+    public:
+    Cola() {
+        this->inicio = nullptr;
+        this->final = nullptr;
+    }
+
+    // Evitar copias accidentales: por constructor o por operador :)
+
+    // Borra el constructor de copia ->para no poder crear nuevas colas copiando otras ya existentes
+    Cola (const Cola&) = delete;
+    // Borra operador de asignación ->no se puede igalar una copia ya creada a otra
+    Cola& operator= (const Cola&) = delete;
+
+    ~Cola() {
+        while (!isEmpty()) {
+            delete desencolar();
+        }
+    }
+
+    bool isEmpty() const {
+        return inicio == nullptr;
+    }
+
+    void encolar(const std::string& clienteID, const std::string& origenID, const std::string& destinoID) {
+        NodoCola* nuevo = new NodoCola(clienteID, origenID, destinoID);
+        if (isEmpty()) {
+            this->inicio = final = nuevo;
+        } else {
+            this->final->sig = nuevo;
+            this->final = nuevo;
+        }
+    }
+
+    NodoCola* desencolar() {
+        if (!isEmpty()) {
+            NodoCola* aux = inicio;
+            inicio = inicio->sig;
+
+            if (inicio == nullptr) {
+                final = nullptr;
+            }
+            aux->sig = nullptr;
+
+            return aux;
+        }
+        return nullptr;
+    }
+
+    NodoCola* getInicio() const {
+        return this->inicio;
+    }
+
+    NodoCola* getFinal() const {
+        return this->final;
+    }
+};
+
+struct NodoLista {
+    Repartidor* repartidor;
+    NodoLista* sig;
+
+    NodoLista(Repartidor* repartidor) {
+        this->repartidor = repartidor;
+        this->sig = nullptr;
+    }
+};
+
+class ListaRepartidores {
+    private:
+        NodoLista* inicio;
+    public:
+        ListaRepartidores() {
+            this->inicio = nullptr;
+        }
+
+        // Como en los nodos de la clase Cola, para evitar que se creen duplicados...
+        // Eliminar constructor
+        ListaRepartidores(const ListaRepartidores&) = delete;
+        // Eliminar operador de comparación
+        ListaRepartidores& operator= (const ListaRepartidores&) = delete;
+
+        // Boorar nodos de la lista
+        ~ListaRepartidores() {
+            NodoLista* actual = inicio;
+            while (actual != nullptr) {
+                NodoLista* sig = actual->sig;
+                delete actual;
+                actual = sig;
+            }
+            inicio = nullptr;
+        }
+
+        bool isEmpty() const {
+            return inicio == nullptr;
+        }
+
+        // Insertamos de forma ascendente según la hora de llegada del repartidor al sector
+        void insertar(Repartidor* r) {
+            NodoLista* nuevo = new NodoLista(r);
+
+            if (isEmpty() || inicio->repartidor->getHoraLlegada() >= r->getHoraLlegada()) {
+                nuevo->sig = inicio;
+                inicio = nuevo;
+                return;
+            }
+
+            NodoLista* actual = inicio;
+            while ((actual->sig != nullptr) && (actual->sig->repartidor->getHoraLlegada() < r->getHoraLlegada())) {
+                actual = actual->sig;
+            }
+            nuevo->sig = actual->sig;
+            actual->sig = nuevo;
+        }
+
+        void eliminar(const std::string& cedula) {
+            if (isEmpty()) {
+                return;
+            }
+
+            if (inicio->repartidor->getCedula() == cedula) {
+                NodoLista* aux = inicio;
+                inicio = inicio->sig;
+                delete aux;
+                return;
+            }
+
+            NodoLista* actual = inicio;
+            while (actual->sig != nullptr && actual->sig->repartidor->getCedula() != cedula) {
+                actual = actual->sig;
+            }
+
+            if (actual->sig != nullptr) {
+                NodoLista* aux = actual->sig;
+                actual->sig = aux->sig;
+                delete aux;
+            }
+        }
+
+        // cantidad de repartidores en la lista
+        int getTamaño() const {
+            int tam = 0;
+            NodoLista* actual = inicio;
+            while (actual != nullptr) {
+                tam++;
+                actual = actual->sig;
+            }
+            return tam;
+        }
+
+        // para obtener para la posicion 1-indexada
+        Repartidor* getRepartidor(int pos) const {
+            NodoLista* actual = inicio;
+            int i=1;
+            while (actual != nullptr) {
+                if (pos == i) {
+                    return actual->repartidor;
+                }
+                actual = actual->sig;
+                i++;
+            }
+            return nullptr;
+        }
+
+        void imprimir() const {
+            NodoLista* actual = inicio;
+            int i=1;
+            while (actual != nullptr) {
+                cout << i++<< ".-\t"<< actual->repartidor->getNombre()<< "\t"<< actual->repartidor->getModelo()<< "\t"<< actual->repartidor->getPlaca()<<endl;
+                actual = actual->sig;
+            }
+        }
+};
 // Controlador del sistema
 class SistemaDelivery {
 
     private:
         // arrays dinámicos que contendrán los datos registrados
         std::vector<Sector> sectores;
-        std::vector<Repartidor> repartidores;
+        std::list<Repartidor> repartidores;
         std::vector <Cliente> clientes;
         std::vector <Delivery> deliveries;
+
+        std::map<std::string, Cola> colaSector;
+        std::map<std::string, ListaRepartidores> repartidoresSector;
 
     public:
 
@@ -279,11 +484,19 @@ class SistemaDelivery {
     SistemaDelivery() = default;
 
     // constructor paramétrico
-    SistemaDelivery(const std::vector<Sector>& sectores, const std::vector<Repartidor>& repartidores, const std::vector<Cliente>& clientes, const std::vector<Delivery> deliveries) {
+    SistemaDelivery(const std::vector<Sector>& sectores, const std::list<Repartidor>& repartidores, const std::vector<Cliente>& clientes, const std::vector<Delivery> deliveries) {
         this->sectores = sectores;
         this->repartidores = repartidores;
         this->clientes = clientes;
         this->deliveries = deliveries;
+    }
+
+    Cola& getColaSector(const std::string& sectorID) {
+        return this->colaSector[sectorID];
+    }
+
+    ListaRepartidores& getRepartidoresSector(const std::string& sectorID) {
+        return this->repartidoresSector[sectorID];
     }
 
     // Búsqueda general por ID -> de retornar nullptr, el objeto buscado no existe
@@ -520,7 +733,16 @@ class SistemaDelivery {
         } while (sector==nullptr);
 
         Repartidor r(cedula,nombre,*sector,placa,modelo,0,true);
+
+        // Inicializar hora de llegada del repartidor
+        r.setHoraLlegada(time(0));
+
+        // Agregar al sector a la lista de SistemaDelivery
         repartidores.push_back(r);
+
+        // Insertar repartidor en la lista por sector
+        getRepartidoresSector(sector->getID()).insertar(&repartidores.back());
+
         cout<< "Repartidor registrado con éxito."<<endl;
     }
 
@@ -609,9 +831,19 @@ class SistemaDelivery {
 
                 if (res == "N") {
                     return;
-                } else {
-                    r->setDisponible(!r->isDisponible());
                 }
+
+                r->setDisponible(!r->isDisponible());
+
+                if (r->isDisponible()) {
+                    r->setHoraLlegada(time(0));
+                    // ahora está disponible, agregar a la cola de su sector
+                    getRepartidoresSector(r->getUbicacion().getID()).insertar(r);
+                } else {
+                    // dejó de estar disponible, agregarlo a la lista de su sector
+                    getRepartidoresSector(r->getUbicacion().getID()).eliminar(r->getCedula());
+                }
+                break;
             }
         }
     }
@@ -631,8 +863,22 @@ class SistemaDelivery {
             return;
         }
 
-        auto pos = repartidores.begin() + (r - repartidores.data());
-        repartidores.erase(pos);
+        // no permitir que se elimine un repartidor que ya está ocupado
+        if (!r->isDisponible()) {
+            cout << "No se puede eliminar. El repartidor tiene una entrega en curso." << endl;
+            return;
+        }
+
+        // eliminar de la lista de repartidores disponibles
+        getRepartidoresSector(r->getUbicacion().getID()).eliminar(r->getCedula());
+
+        // iteramos por la lista hasta conseguir el repartidor
+        for (auto i = repartidores.begin(); i != repartidores.end(); ++i) {
+            if (i->getCedula() == r->getCedula()) {
+                repartidores.erase(i);
+                break;
+            }
+        }
         cout <<"Repartidor eliminado con éxito."<<endl;
     }
 
@@ -785,17 +1031,72 @@ class SistemaDelivery {
 
         std::string idSector;
         cout << "Ingrese ID del nuevo sector: ";
-        cout << "ID: "<<endl;
         do {
             std::getline(std::cin, idSector);
-        } while (id=="");
+        } while (idSector=="");
 
         Sector* sector = buscarSector(idSector);
         if (sector==nullptr) {
             cout<< "Sector no encontrado."<<endl;
-        } else {
-            (*r).setUbicacion(*sector);
-            cout << "Modificación exitosa."<<endl;
+            return;
+        }
+
+        // si está disponible el repartidor, eliminarlo de la cola del sector
+        if (r->isDisponible()) {
+            getRepartidoresSector(r->getUbicacion().getID()).eliminar(r->getCedula());
+        }
+
+        r->setUbicacion(*sector);
+        r->setHoraLlegada(time(0));
+        cout << "Modificación exitosa."<<endl;
+
+        if (r->isDisponible()) {
+            getRepartidoresSector(sector->getID()).insertar(r);
+            atenderDelivery(*sector, *r);
+        }
+    }
+
+    void atenderDelivery(Sector& s, Repartidor& r) {
+        Cola& cola = getColaSector(s.getID());
+
+        while (!cola.isEmpty() && r.isDisponible()) {
+            NodoCola* inicio = cola.getInicio();
+
+            std::string res;
+            cout <<"Cliente [" << inicio->clienteID << "] está esperando un delivery en este sector."<< endl;
+
+            do {
+                cout << "¿Todavía necesita el servicio? (S/N)"<<endl;
+
+                do {
+                    getline(std::cin, res);
+                } while (res=="");
+
+                for (char &c : res) {
+                    c = toupper(c);
+                }
+            } while (res != "S" || res != "N");
+
+            NodoCola* atendido = cola.desencolar();
+
+            if (res=="S") {
+                Cliente* cliente = buscarCliente(atendido->clienteID);
+                Sector* destino = buscarSector(atendido->destinoID);
+
+                if (cliente != nullptr && destino != nullptr) {
+                    r.setDisponible(false);
+                    getRepartidoresSector(s.getID()).eliminar(r.getCedula());
+
+                    Delivery d(cliente->getCedula(),r.getCedula(), s, *destino,false);
+                    deliveries.push_back(d);
+                    cliente->setNumPedidos(cliente->getNumPedidos()+1);
+                    cout << "Delivery asignado desde la cola de espera." << endl;
+                } else {
+                    cout << "Cliente removido de la cola de espera." << endl;
+                }
+            }
+
+            delete atendido;
         }
     }
 
@@ -811,9 +1112,15 @@ class SistemaDelivery {
             return;
         }
 
+        repartidoresSector.clear();
+
         for (Repartidor& r: repartidores) {
             int randSector = rand() % sectores.size();
             r.setUbicacion(sectores[randSector]);
+            r.setHoraLlegada(time(0));
+            if (r.isDisponible()) {
+                getRepartidoresSector(sectores[randSector].getID()).insertar(&r);
+            }
         }
 
         cout<< "Repartidores distribuidos con éxito."<<endl;
@@ -834,7 +1141,9 @@ class SistemaDelivery {
         }
 
         cout<< "Ingrese ID del sector de origen: ";
-        cin >> origenID;
+        do {
+            std::getline(std::cin, origenID);
+        } while (origenID=="");
         Sector* origen = buscarSector(origenID);
         if (origen==nullptr) {
             cout<< "Sector no encontrado."<<endl;
@@ -842,15 +1151,27 @@ class SistemaDelivery {
         }
 
         cout<< "Ingrese ID del sector de destino: ";
-        cin >> destinoID;
+        do {
+            std::getline(std::cin, destinoID);
+        } while (destinoID=="");
         Sector* destino = buscarSector(destinoID);
         if (destino==nullptr) {
             cout<< "Sector no encontrado."<<endl;
             return;
         }
 
+        ListaRepartidores& lista = getRepartidoresSector(origen->getID());
+
+        if (lista.isEmpty()) {
+            getColaSector(origen->getID()).encolar(cliente->getCedula(), origen->getID(), destino->getID());
+            cout<< "No hay repartidores disponibles en este momento. Añadiendo solicitud a la cola de espera ..."<<endl;
+            return;
+        }
+
         seleccionarRepartidor(*cliente,*origen,*destino);
     }
+
+    // Como ahora los repartidores se organizan según la hora de llegada, la función que creé para la primera unidad ya no es necesaria
 
     // retorna vector con los repartidores disponibles en un sector
     std::vector<Repartidor*> verRepartidoresDisponibles(const Sector& sector) {
@@ -865,19 +1186,18 @@ class SistemaDelivery {
 
     void seleccionarRepartidor(Cliente& cliente, const Sector& origen, const Sector& destino) {
 
-        vector<Repartidor*> rDisponibles = verRepartidoresDisponibles(origen);
+        ListaRepartidores& lista = getRepartidoresSector(origen.getID());
 
-        if (rDisponibles.empty()) {
-            cout<< "No hay repartidores disponibles en el sector. Intente más tarde."<<endl;
+        if (lista.isEmpty()) {
+            cout << "No hay repartidores disponibles en el sector."<<endl;
             return;
         }
 
         cout<< "Repartidores disponibles: "<<endl;
         cout<< "\t" << "NOMBRE" << "\t" << "MODELO VEHÍCULO" << "\t" << "PLACA" << endl;
+        lista.imprimir();
 
-        for (size_t i = 0; i < rDisponibles.size(); i++) {
-            cout << i+1 << ".\t"<< rDisponibles[i]->getNombre() << "\t" << rDisponibles[i]->getModelo()<< "\t" << rDisponibles[i]->getPlaca() << endl;
-        }
+        int nRepartidores = lista.getTamaño();
         int res;
 
         do {
@@ -890,10 +1210,11 @@ class SistemaDelivery {
                 cout << "Entrada inválida. Ingrese un número." << endl;
                 continue;
             }
-        } while (res<1 || res> static_cast<int>(rDisponibles.size()));
+        } while (res < 1 || res > nRepartidores);
 
-        Repartidor* rSeleccionado = rDisponibles[res-1];
+        Repartidor* rSeleccionado = lista.getRepartidor(res);
         rSeleccionado->setDisponible(false);
+        lista.eliminar(rSeleccionado->getCedula());
 
         Delivery d(cliente.getCedula(),rSeleccionado->getCedula(),origen,destino,false);
         deliveries.push_back(d);
@@ -910,9 +1231,10 @@ class SistemaDelivery {
             reporte << "ESTADISTICAS DE LA JORNADA - SPEED DELIVERY" << endl;
 
             // generar vector de repartidores en orden descendente según el número de entregas
-            std::vector<Repartidor>rOrdenados = repartidores;
 
-            std::sort(rOrdenados.begin(), rOrdenados.end(), [](const Repartidor& r1, const Repartidor& r2) {
+            std::list<Repartidor> rOrdenados = repartidores;
+
+            rOrdenados.sort([](const Repartidor& r1, const Repartidor& r2) {
                 return r1.getNumEntregas() > r2.getNumEntregas();
             });
 
@@ -950,7 +1272,9 @@ class SistemaDelivery {
         bool existe = false;
         std::string id;
         cout<<"Ingrese placa del vehículo o ID del repartidor: ";
-        cin >> id;
+        do {
+            std::getline(std::cin, id);
+        } while (id=="");
 
         Repartidor* r = buscarRepartidor(id);
 
@@ -977,8 +1301,15 @@ class SistemaDelivery {
 
         r->setDisponible(true);
         r->setUbicacion(destino);
+        r->setHoraLlegada(time(0));
         r->setNumEntregas(r->getNumEntregas()+1);
         cout<< "La entrega ha sido completada con éxito."<<endl;
+
+        // insertamos en la lista de repartidores
+        getRepartidoresSector(destino.getID()).insertar(r);
+        // llamamos a la función auxiliar que revisa si, ahora que hay un repartidor disponible, pueda realizar un delivery
+        // que se encuentre en la cola de espera si el sector coincide
+        atenderDelivery(destino, *r);
     }
 
     // PERSISTENCIA DE DATOS
