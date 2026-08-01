@@ -1137,7 +1137,7 @@ class SistemaDelivery {
         repartidoresSector.clear();
 
         for (Repartidor& r: repartidores) {
-            // generar indice random de sector
+            // generar indice random de sectr
             int randSector = rand() % sectores.size();
             r.setUbicacion(sectores[randSector]);
 
