@@ -9,12 +9,14 @@
 #include <sstream>
 #include <string>
 #include <limits>
-
+#include <climits>
 // para configurar consola a UTD-8
 // Nota: se realizó de esta manera para evitar errores de compatibilidad con Linux y Mac (utilizo Ubuntu)
 #ifdef _WIN32
 #include <windows.h>
 #endif
+
+// Declaramos límite / infinito para representar que no hay conexión entre dos nodos
 
 using namespace std;
 
@@ -27,6 +29,9 @@ using namespace std;
         * Controlador: SistemaDelivery;
     * IDE utilizado: CLion
 */
+
+const int INF = INT_MAX;
+
 
 // Sector (clase para ubicaciones de pedidos / repartidores)
 class Sector {
@@ -60,6 +65,130 @@ class Sector {
             return this->nombre;
         }
 
+};
+
+
+
+class Grafo {
+    int **matriz;
+    int nSectores;
+    std::vector<std::string> ids;
+
+public:
+    // Constructor por defecto
+    Grafo(): matriz(nullptr), nSectores(0) {};
+
+    // evitamos copias
+    Grafo(const Grafo&) = delete;
+    Grafo& operator=(const Grafo&) = delete;
+
+    //matriz vacia
+    void construir (const std::vector<Sector> sectores) {
+        liberar();
+
+        nSectores = static_cast<int>(sectores.size());
+        // ajustar tamaño de la lista dinamica para que sea el mismo que el vector de sectores
+        ids.resize(nSectores);
+
+        for (int i = 0; i < nSectores; i++) {
+            ids[i] = sectores[i].getID();
+        }
+
+        matriz = new int*[nSectores];
+        for (int i = 0; i < nSectores; i++) {
+            matriz[i] = new int[nSectores];
+            for (int j = 0; j < nSectores; j++) {
+                matriz[i][j] = (i==j) ? 0 : INF;
+            }
+        }
+    }
+
+    int obtenerIndice(const std::string &id) const {
+        for (int i=0;i<nSectores;i++) {
+            if (ids[i] == id) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    void cargarSectores(const std::string& archivo) {
+        if (matriz == nullptr) {
+            cout << "Debe construir el grafo antes de cargar datos :("<<endl;
+            return;
+        }
+
+        std::ifstream arc(archivo);
+        if (!arc.is_open()) {
+            cout << "Error al abrir el archivo. El grafo no tendrá conexiones :("<<endl;
+            return;
+        }
+
+        std::string linea;
+        int nLinea = 0;
+        while (getline(arc, linea)) {
+            nLinea ++;
+
+            if (linea.empty()) {
+                continue;
+            }
+
+            std::stringstream ss(linea);
+            std::string origenID, destinoID, distanciaStr;
+
+            getline(ss, origenID, '|');
+            getline(ss, destinoID, '|');
+            getline(ss, distanciaStr, '|');
+
+
+            if (origenID.empty() || destinoID.empty() || distanciaStr.empty()) {
+                cout << "La línea " << nLinea << " está mal formada, se omitirá en el grafo... :("<<endl;
+                continue;
+            }
+
+            int distancia;
+            try {
+                // convertimos la distancia a un
+                distancia = std::stoi(distanciaStr);
+            } catch (...) {
+                cout << "Distancia inválida en línea [" << nLinea << "], se omitirá en el grafo." << endl;
+                continue;
+            }
+
+            // forzamos la distancia de 1 para que no se confunda con la diagonal 0
+            if (distancia < 1) {
+                distancia = 1;
+            }
+
+            int i = obtenerIndice(origenID);
+            int j = obtenerIndice(destinoID);
+
+            if (i == -1 || j == -1) {
+                cout << "Sector no reconocido en línea " << nLinea << " [" << linea << "], se omitirá del grafo :(" << endl;
+                continue;
+            }
+
+            // como el grafo es no-dirigido -> reflejo la distancia en ambos nodos del grafo
+            matriz[i][j]=distancia;
+            matriz[j][i]=distancia;
+        }
+
+        // cerramos el archivo
+        arc.close()
+    }
+
+    // liberar memoria si la matriz ya existia
+    void liberar() {
+        if (matriz != nullptr) {
+            for (int i = 0; i < nSectores; i++) {
+                delete[] matriz[i];
+            }
+            delete[] matriz;
+            matriz = nullptr;
+        }
+        nSectores = 0;
+        ids.clear();
+    }
 };
 
 // Clase Padre para personas de la que heredan: Repartidor y Cliente
