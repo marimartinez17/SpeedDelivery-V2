@@ -224,6 +224,7 @@ public:
         while (actual != -1) {
             camino.push_back(ids[actual]);
             actual = prev[actual];
+
         }
         std::reverse(camino.begin(), camino.end());
         return {camino, dist[fin]};
