@@ -10,6 +10,7 @@
 #include <string>
 #include <limits>
 #include <climits>
+
 // para configurar consola a UTD-8
 // Nota: se realizó de esta manera para evitar errores de compatibilidad con Linux y Mac (utilizo Ubuntu)
 #ifdef _WIN32
@@ -174,7 +175,58 @@ public:
         }
 
         // cerramos el archivo
-        arc.close()
+        arc.close();
+    }
+
+    std::pair<std::vector<std::string>,int> aplicarDijkstra(const std::string& origenID, const std::string& destinoID) const {
+        int inicio = obtenerIndice(origenID);
+        int fin = obtenerIndice(destinoID);
+
+        if (inicio == -1 || fin == -1 || nSectores == 0) {
+            return {{}, -1};
+        }
+
+        std::vector<int> dist(nSectores, INF); // vector de distancias
+        std::vector<int> prev(nSectores, -1); // sectores previos
+        std::vector<bool> visitado(nSectores, false); // vector con el estado de los sectores (visitado o no visitado)
+        dist[inicio] = 0; // iniciamos etiquetando el nodo fuente del grafo con el ID de la direccion de inicio y dandole distancia de 0
+
+        for (int i = 0; i < nSectores; i++) {
+            int u= -1;
+            int distanciaMin = INF;
+
+            for (int j=0;j<nSectores;j++) {
+                if (!visitado[j] && dist[j] < distanciaMin) {
+                    distanciaMin = dist[j];
+                    u=j;
+                }
+            }
+
+            // el nodo que queda es inalcanzables
+            if (u == -1) break;
+            visitado[u] = true;
+
+            for (int j=0;j<nSectores;j++) {
+                if (!visitado[j] && matriz[u][j] != INF && dist[u] + matriz[u][j] < dist[j]) {
+                    dist[j] = dist[u] + matriz[u][j];
+                    prev[j] = u;
+                }
+            }
+        }
+
+        // si se ha llegado al final -> no existe más ruta
+        if (dist[fin] == INF) {
+            return {{}, -1};
+        }
+
+        std::vector<std::string> camino;
+        int actual = fin;
+        while (actual != -1) {
+            camino.push_back(ids[actual]);
+            actual = prev[actual];
+        }
+        std::reverse(camino.begin(), camino.end());
+        return {camino, dist[fin]};
     }
 
     // liberar memoria si la matriz ya existia
@@ -188,6 +240,10 @@ public:
         }
         nSectores = 0;
         ids.clear();
+    }
+
+    ~Grafo(){
+        liberar();
     }
 };
 
@@ -401,6 +457,7 @@ class SistemaDelivery {
         std::vector<Repartidor> repartidores;
         std::vector <Cliente> clientes;
         std::vector <Delivery> deliveries;
+        Grafo grafo;
 
     public:
 
@@ -413,6 +470,18 @@ class SistemaDelivery {
         this->repartidores = repartidores;
         this->clientes = clientes;
         this->deliveries = deliveries;
+    }
+
+    // Para cargar el grafo
+    void cargarGrafo() {
+        grafo.construir(sectores);
+        grafo.cargarSectores("Grafo.txt");
+        cout << "Grafo cargado con éxito."<<endl;
+    }
+
+    // getter para el grafo
+    const Grafo& getGrafo() const {
+        return this->grafo;
     }
 
     // Búsqueda general por ID -> de retornar nullptr, el objeto buscado no existe
@@ -980,7 +1049,7 @@ class SistemaDelivery {
     std::vector<Repartidor*> verRepartidoresDisponibles(const Sector& sector) {
         std::vector<Repartidor*> rDisponibles;
         for (Repartidor& r: repartidores) {
-            if (r.isDisponible() && (r.getUbicacion().getID() == sector.getID())) {
+            if (r.isDisponible()) {
                 rDisponibles.push_back(&r);
             }
         }
@@ -1017,6 +1086,26 @@ class SistemaDelivery {
         } while (res<1 || res> static_cast<int>(rDisponibles.size()));
 
         Repartidor* rSeleccionado = rDisponibles[res-1];
+
+        // Calcular y mostrar la ruta mínima
+        auto caminoMin = grafo.aplicarDijkstra(rSeleccionado->getUbicacion().getID(),origen.getID());
+        std::vector<std::string> ruta = caminoMin.first;
+        int distTotal = caminoMin.second;
+        if (distTotal == -1) {
+            cout << "No existe una ruta disponible. Verifique las conexiones del grafo."<<endl;
+            return;
+        }
+
+        cout << "\nRuta mínima hacia el cliente:"<<endl;
+        for (size_t i = 0; i < ruta.size(); i++) {
+            Sector* s = buscarSector(ruta[i]);
+            cout << (s != nullptr ? s->getNombre() : ruta[i]);
+            if (i != ruta.size() - 1) cout << " -> ";
+        }
+        cout << endl;
+
+        cout << "Distancia total del recorrido: " << distTotal << " km" << endl;
+
         rSeleccionado->setDisponible(false);
 
         Delivery d(cliente.getCedula(),rSeleccionado->getCedula(),origen,destino,false);
@@ -1547,6 +1636,8 @@ void menuPrincipal(SistemaDelivery& sistema) {
     if (sistema.sinDatos()) {
         sistema.cargarDatosEjemplo();
     }
+
+    sistema.cargarGrafo();
 
     do {
         cout << "|" << setfill('-') << setw(40) << right <<"|" << endl ;
